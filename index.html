@@ -171,9 +171,50 @@
             .score-board { flex-direction: row; }
             .character-card { width: 120px; }
         }
+        
+        .voice-toggle {
+            position: fixed;
+            top: 15px;
+            right: 15px;
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            background: white;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 1000;
+            transition: all 0.3s ease;
+        }
+        .voice-toggle:active {
+            transform: scale(0.95);
+        }
+        .voice-toggle .voice-icon {
+            font-size: 22px;
+            position: absolute;
+            transition: opacity 0.3s ease;
+        }
+        .voice-toggle .voice-off {
+            opacity: 0;
+        }
+        .voice-toggle.muted .voice-icon:first-child {
+            opacity: 0;
+        }
+        .voice-toggle.muted .voice-off {
+            opacity: 1;
+        }
+        .voice-toggle.muted {
+            background: #e0e0e0;
+        }
     </style>
 </head>
 <body>
+    <div id="voice-toggle" class="voice-toggle" onclick="toggleVoice()">
+        <span class="voice-icon">🔊</span>
+        <span class="voice-icon voice-off">🔇</span>
+    </div>
     <div id="loading">
         <div><div class="loading-spinner"></div><div style="color:white;font-size:20px;margin-top:20px;">单位"1"大冒险启动中...</div></div>
     </div>
@@ -348,9 +389,80 @@ var qrcode=function(){function i(t,r){function a(t,r){g=function(t){for(var r=ne
             setTimeout(() => fb.classList.remove('show'), 1500);
         }
 
+        let voicesLoaded = false;
+        let voicesList = [];
+        
+        function initVoices() {
+            if (!('speechSynthesis' in window)) return;
+            voicesList = window.speechSynthesis.getVoices();
+            if (voicesList.length > 0) {
+                voicesLoaded = true;
+                return;
+            }
+            window.speechSynthesis.addEventListener('voiceschanged', function() {
+                voicesList = window.speechSynthesis.getVoices();
+                voicesLoaded = true;
+            });
+        }
+        initVoices();
+        
+        // 解锁移动端语音合成（需要用户交互）
+        let speechUnlocked = false;
+        function unlockSpeech() {
+            if (speechUnlocked || !('speechSynthesis' in window)) return;
+            speechUnlocked = true;
+            const u = new SpeechSynthesisUtterance('');
+            u.volume = 0;
+            window.speechSynthesis.speak(u);
+        }
+        
+        // 监听用户交互来解锁语音
+        document.addEventListener('click', unlockSpeech, { once: true });
+        document.addEventListener('touchstart', unlockSpeech, { once: true });
+        
+        // ==================== 语音开关功能 ====================
+        let voiceEnabled = localStorage.getItem('voiceEnabled') !== 'false';
+        
+        function initVoiceToggle() {
+            const toggle = document.getElementById('voice-toggle');
+            if (!toggle) return;
+            if (!voiceEnabled) {
+                toggle.classList.add('muted');
+            } else {
+                toggle.classList.remove('muted');
+            }
+        }
+        
+        function toggleVoice() {
+            voiceEnabled = !voiceEnabled;
+            localStorage.setItem('voiceEnabled', voiceEnabled);
+            const toggle = document.getElementById('voice-toggle');
+            if (toggle) {
+                toggle.classList.toggle('muted', !voiceEnabled);
+            }
+            if (!voiceEnabled) {
+                window.speechSynthesis.cancel();
+            }
+        }
+        
+        initVoiceToggle();
+        
+        // 微信浏览器特殊处理
+        if (typeof WeixinJSBridge !== 'undefined') {
+            WeixinJSBridge.invoke('getNetworkType', {}, function(res) {
+                unlockSpeech();
+            });
+        } else {
+            document.addEventListener('WeixinJSBridgeReady', function() {
+                WeixinJSBridge.invoke('getNetworkType', {}, function(res) {
+                    unlockSpeech();
+                });
+            }, false);
+        }
+        
         function getBestChineseVoice() {
             if (!('speechSynthesis' in window)) return null;
-            const voices = window.speechSynthesis.getVoices();
+            const voices = voicesList.length > 0 ? voicesList : window.speechSynthesis.getVoices();
             const preferred = ['Microsoft Xiaoxiao', 'Microsoft Yaoyao', 'Xiaoxiao', 'Yaoyao',
                                'Microsoft Huihui', 'Huihui', 'Google 普通话', 'zh-CN'];
             for (const name of preferred) {
@@ -379,7 +491,11 @@ var qrcode=function(){function i(t,r){function a(t,r){g=function(t){for(var r=ne
         }
 
         function speak(text, emotion) {
-            if (!('speechSynthesis' in window)) return;
+            if (!voiceEnabled) return;
+            if (!('speechSynthesis' in window)) {
+                console.warn('speechSynthesis not supported');
+                return;
+            }
             window.speechSynthesis.cancel();
             const settings = {
                 question: { rate: 0.85, pitch: 1.0, volume: 1.0 },
